@@ -1,0 +1,50 @@
+# Sphinx build
+sphinx/build/
+sphinx/source/_build/
+docs/sphinx/_build/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+
+# Virtual environments
+venv/
+env/
+ENV/
+.env
+.venv/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Models (arquivos grandes)
+models/save_models/*.pth
+models/save_models/*.pkl
+
+# Data
+data/*.csv
+data/*.parquet
+data/cifar-10-batches-py
+data/MNIST
+data/cifar-10-python.tar.gz
+
+# Results
+results/*.csv
+estimated/*.csv
+
+# Triton
+triton_inference/model_repository/*/1/*.pth
