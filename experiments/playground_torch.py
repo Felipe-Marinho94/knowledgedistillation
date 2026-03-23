@@ -69,7 +69,7 @@ class DeepNN(nn.Module):
         x = self.classifier(x)
         return x
 
-torch.manual_seed(42)
+#torch.manual_seed(42)
 teacher = DeepNN().to(device)
 print(teacher)
 
@@ -100,7 +100,7 @@ class LightNN(nn.Module):
         x = self.classifier(x)
         return x
 
-torch.manual_seed(42)
+#torch.manual_seed(42)
 student = LightNN().to(device)
 print(student)
 
@@ -427,6 +427,147 @@ train_cosine_loss(
 test_accuracy_modified_student_ce_and_cosine_loss = test_multiple_outputs(
     modified_student, test_loader, device)
 
+print(f"Acurácia do Teacher: {test_accuracy_teacher:.2f}%")
+print(f"Acurácia do Student: {test_accuracy_student:.2f}%")
+print(f"Acurácia do Student com KD: {test_accuracy_student_ce_and_kd:.2f}%")
+print(f"Acurácia do Student com Cosine Loss: {test_accuracy_modified_student_ce_and_cosine_loss:.2f}%")
+
 #--------------------------------------------
 # Regressor para match entre features map
 #--------------------------------------------
+convolutional_fe_output_student = student.features(sample_input)
+convolutional_fe_output_teacher = teacher.features(sample_input)
+
+print("Shape do feature extractor do student:", convolutional_fe_output_student.shape)
+print("Shape do feature extractor do teacher:", convolutional_fe_output_teacher.shape)
+
+class ModifiedTeacherRegressor(nn.Module):
+    def __init__(self, num_classes = 10):
+        super(ModifiedTeacherRegressor, self).__init__()
+        self.features = nn.Sequential(
+            nn.Conv2d(3, 128, kernel_size=3, padding=1),
+            nn.ReLU(),
+            nn.Conv2d(128, 64, kernel_size=3, padding=1),
+            nn.ReLU(),
+            nn.MaxPool2d(kernel_size=2, stride=2),
+            nn.Conv2d(64, 64, kernel_size=3, padding=1),
+            nn.ReLU(),
+            nn.Conv2d(64, 32, kernel_size=3, padding=1),
+            nn.ReLU(),
+            nn.MaxPool2d(kernel_size=2, stride=2)
+        )
+        self.classifier = nn.Sequential(
+            nn.Linear(2048, 512),
+            nn.ReLU(),
+            nn.Dropout(0.1),
+            nn.Linear(512, num_classes)
+        )
+    def forward(self, x):
+        x = self.features(x)
+        conv_feature_map = x
+        x = torch.flatten(x, 1)
+        x = self.classifier(x)
+        return x, conv_feature_map
+
+
+modified_teacher_regressor = ModifiedTeacherRegressor().to(device)
+modified_teacher_regressor.load_state_dict(teacher.state_dict())
+print(modified_teacher_regressor)
+
+class ModifiedStudentRegressor(nn.Module):
+    def __init__(self, num_classes = 10):
+        super(ModifiedStudentRegressor, self).__init__()
+        self.features = nn.Sequential(
+            nn.Conv2d(3, 16, kernel_size=3, padding=1),
+            nn.ReLU(),
+            nn.MaxPool2d(kernel_size=2, stride=2),
+            nn.Conv2d(16, 16, kernel_size=3, padding=1),
+            nn.ReLU(),
+            nn.MaxPool2d(kernel_size=2, stride=2),
+        )
+        # Incluindo um regressor para fazer match entre os feature maps
+        self.regressor = nn.Sequential(
+            nn.Conv2d(16, 32, kernel_size=3, padding=1)
+        )
+        
+        self.classifier = nn.Sequential(
+            nn.Linear(1024, 256),
+            nn.ReLU(),
+            nn.Dropout(0.1),
+            nn.Linear(256, num_classes)
+        )
+
+    def forward(self, x):
+        x = self.features(x)
+        regressor_output = self.regressor(x)
+        x = torch.flatten(x, 1)
+        x = self.classifier(x)
+        return x, regressor_output
+
+modified_student_regressor = ModifiedStudentRegressor().to(device)
+print(modified_student_regressor)
+
+#--------------------------------------------
+# Treinamento e Validação
+#--------------------------------------------
+def train_mse_loss(teacher: nn.Module,
+                   student: nn.Module,
+                   train_loader: DataLoader,
+                   epochs: int,
+                   learning_rate: float,
+                   feature_map_weight: float,
+                   ce_loss_weight: float,
+                   device: str)-> None:
+    ce_loss = nn.CrossEntropyLoss()
+    mse_loss = nn.MSELoss()
+    optimizer = optim.Adam(student.parameters(), lr=learning_rate)
+
+    teacher.to(device)
+    student.to(device)
+    teacher.eval()
+    student.train()
+
+    for epoch in range(epochs):
+        total_loss = 0.0
+        for inputs, targets in train_loader:
+            inputs, targets = inputs.to(device), targets.to(device)
+
+            optimizer.zero_grad()
+
+            with torch.no_grad():
+                _, teacher_feature_map = teacher(inputs)
+            
+            # Passo de forward
+            students_logits, regressor_feature_map = student(inputs)
+
+            # Calculando as losses
+            hidden_rep_loss = mse_loss(regressor_feature_map, teacher_feature_map)
+            label_loss = ce_loss(students_logits, targets)
+
+            # Calculando a loss total
+            loss = feature_map_weight * hidden_rep_loss + ce_loss_weight * label_loss
+
+            loss.backward()
+            optimizer.step()
+
+            total_loss += loss.item()
+        print(f"Época {epoch+1}, Loss: {total_loss/len(train_loader):.4f}")
+
+train_mse_loss(teacher = modified_teacher_regressor,
+               student = modified_student_regressor,
+               train_loader = train_loader,
+               epochs = 10,
+               learning_rate = 10e-3,
+               feature_map_weight = 0.25,
+               ce_loss_weight = 0.75,
+               device = device)
+
+test_accuracy_modified_student_ce_and_mse_loss = test_multiple_outputs(modified_student_regressor, 
+                                                                       test_loader=test_loader,
+                                                                       device=device)
+
+print(f"Acurácia do Teacher: {test_accuracy_teacher:.2f}%")
+print(f"Acurácia do Student: {test_accuracy_student:.2f}%")
+print(f"Acurácia do Student com KD: {test_accuracy_student_ce_and_kd:.2f}%")
+print(f"Acurácia do Student com Cosine Loss: {test_accuracy_modified_student_ce_and_cosine_loss:.2f}%")
+print(f"Acurácia do Student com regrssor: {test_accuracy_modified_student_ce_and_mse_loss:.2f}%")

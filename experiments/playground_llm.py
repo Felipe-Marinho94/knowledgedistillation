@@ -172,21 +172,32 @@ for epoch in range(num_epochs):
         teacher, test_dataloader, device
     )
 
-    print(f"Teacher (test) - Accuraccy: {teacher_accuracy:.4f},
-                             Precision: {teacher_precision:.4f},
-                             Recall: {teacher_recall:.4f},
-                             F1 Score: {teacher_f1:.4f}")
+    print(f"Teacher (test) - Accuracy: {teacher_accuracy:.4f}, Precision: {teacher_precision:.4f}, Recall: {teacher_recall:.4f}, F1 Score: {teacher_f1:.4f}")
     
     # Avaliando o modelo student
     student_accuracy, student_precision, student_recall, student_f1 = evaluate_model(
         student_model, test_dataloader, device
     )
 
-    print(f"Student (test) - Accuraccy: {student_accuracy:.4f},
-                             Precision: {student_precision:.4f},
-                             Recall: {student_recall:.4f},
-                             F1 Score: {student_f1:.4f}")
-
+    print(f"Student (test) - Accuracy: {student_accuracy:.4f}, Precision: {student_precision:.4f}, Recall: {student_recall:.4f}, F1 Score: {student_f1:.4f}")
     print("\n")
 
     student_model.train()
+
+#-----------------------------------------------------------
+# Validando o modelo
+#-----------------------------------------------------------
+validation_dataloader = DataLoader(tokenized_data['validation'], batch_size = 8)
+
+# Avalizando o modelo teacher
+# Avaliando o modelo Teacher
+teacher_accuracy, teacher_precision, teacher_recall, teacher_f1 = evaluate_model(
+    teacher, validation_dataloader, device
+)
+
+print(f"Teacher (validation) - Accuracy: {teacher_accuracy:.4f}, Precision: {teacher_precision:.4f}, Recall: {teacher_recall:.4f}, F1 Score: {teacher_f1:.4f}")
+
+# Avaliando o modelo student
+student_accuracy, student_precision, student_recall, student_f1 = evaluate_model(
+    student_model, validation_dataloader, device
+)
